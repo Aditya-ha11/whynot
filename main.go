@@ -271,6 +271,7 @@ type explainFlags struct {
 	timeout   time.Duration
 	maxRuns   int
 	input     []string
+	cut       *cronCut
 }
 
 func (x *explainFlags) add(fs *flag.FlagSet) {
@@ -359,7 +360,9 @@ func investigate(good, bad Snapshot, x explainFlags) int {
 	if x.list {
 		_, _, factors, untested, unchecked := compare(good, bad, host, now, true)
 		if x.json {
-			return printJSON(differences(factors, untested, unchecked))
+			d := differences(factors, untested, unchecked)
+			d.Cut = x.cut
+			return printJSON(d)
 		}
 		p.list([2]string{"works", "fails"}, factors, untested, unchecked)
 		return 0
@@ -388,6 +391,7 @@ func investigate(good, bad Snapshot, x explainFlags) int {
 		e.progress = func(n int) { fmt.Fprintf(os.Stderr, "\rtest run %d...", n) }
 	}
 	rep := explain(e, good, bad, host, now)
+	rep.Cut = x.cut
 	if e.progress != nil {
 		fmt.Fprint(os.Stderr, "\r\033[K")
 	}

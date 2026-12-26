@@ -203,6 +203,9 @@ func codeBlock(s string) string {
 // summaryClue is like clue, but only names a program that really is missing.
 // The names it repeats from the output are limited to letters, digits and _.+-
 func summaryClue(code int, output string, c Context) string {
+	if s := errorClue(output); s != "" {
+		return s
+	}
 	if s := missingClue(output, c.Cwd); s != "" {
 		return s
 	}

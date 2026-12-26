@@ -38,6 +38,9 @@ type Report struct {
 	Unchecked []string // hidden in both recordings, so never compared
 	Notes     []string // extra help that goes with the answer
 	Cwd       string   // where the run in Failure started
+	Script    string   // the shell script, when it fails everywhere
+	Odd       []string // characters in it that a shell does not expect
+	Cut       *cronCut // set when cron would not run the whole command
 }
 
 // hiddenValue stands in for a secret that was not saved and is not set here.
@@ -315,6 +318,10 @@ func explain(e *experiment, good, bad Snapshot, host string, now map[string]stri
 	r := e.run(g)
 	if !r.passed() {
 		rep.Failure, rep.Cwd = r, g.Cwd
+		rep.Failure = r
+		if !r.TimedOut {
+			rep.Script, rep.Odd = checkScript(g)
+		}
 		if r.TimedOut && g.TTY[0] && asksQuestion(r.Output) {
 			return end("needs-input", "")
 		}

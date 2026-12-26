@@ -100,6 +100,12 @@ func cmdPlace(place string, args []string) int {
 	if (*script == "") == (fs.NArg() == 0) {
 		return fail("give one command, like: whynot %s -- ./backup.sh", place)
 	}
+	if place == "cron" && *script != "" {
+		*script, x.cut = crontabLine(*script)
+		if x.cut != nil && !x.json {
+			newPrinter(os.Stdout).cut(*x.cut)
+		}
+	}
 	good, err := capture(fs.Args(), *script)
 	if err != nil {
 		return fail("%v", err)
@@ -114,7 +120,10 @@ func cmdPlace(place string, args []string) int {
 		bad.Context, bad.Place = sshContext(good.Context), "ssh"
 	}
 	code := investigate(good, bad, x)
-	if place == "cron" && !x.json && strings.Contains(good.Context.command(), "%") {
+	if x.cut != nil && code == 0 && !x.list {
+		return 1 // cron does not run all of it, even if nothing reports an error
+	}
+	if place == "cron" && !x.json && *script == "" && strings.Contains(good.Context.command(), "%") {
 		fmt.Println(`Also: cron treats % as a line break. Write \% in your crontab.`)
 	}
 	return code
