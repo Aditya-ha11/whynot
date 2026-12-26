@@ -37,6 +37,7 @@ type Report struct {
 	BadPlace  string
 	Unchecked []string // hidden in both recordings, so never compared
 	Notes     []string // extra help that goes with the answer
+	Cut       *cronCut // set when cron would not run the whole command
 }
 
 // hiddenValue stands in for a secret that was not saved and is not set here.
