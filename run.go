@@ -1,0 +1,307 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+)
+
+// tail keeps only the end of what is written to it.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+const tailSize = 4096
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > tailSize {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-tailSize:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(bytes.ToValidUTF8(t.buf, []byte("?")))
+}
+
+func executable(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
+}
+
+// lookPath finds a program the way a shell in that context would.
+func lookPath(name, path, cwd string) (string, error) {
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(cwd, p)
+	}
+	if strings.Contains(name, "/") {
+		p := abs(name)
+		if _, err := os.Stat(p); err != nil {
+			return "", fmt.Errorf("%s: No such file or directory", name)
+		}
+		if !executable(p) {
+			return "", fmt.Errorf("%s: Permission denied", name)
+		}
+		return p, nil
+	}
+	for _, d := range strings.Split(path, ":") {
+		if p := filepath.Join(abs(d), name); executable(p) {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s: command not found", name)
+}
+
+func (c Context) argv() []string {
+	if c.Script == "" {
+		return c.Argv
+	}
+	sh := c.Env["SHELL"]
+	if sh == "" {
+		sh = "/bin/sh"
+	}
+	return []string{sh, "-c", c.Script}
+}
+
+func resolve(c Context) (string, error) {
+	return lookPath(c.argv()[0], c.Env["PATH"], c.Cwd)
+}
+
+func startCode(err error) int {
+	if strings.Contains(err.Error(), "ermission denied") {
+		return 126
+	}
+	return 127
+}
+
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
+		return ee.ExitCode()
+	}
+	return 1
+}
+
+// startCmd builds and starts a command. Scripts with no #! line are run with
+// /bin/sh, which is what shells do.
+func startCmd(build func(path string, args []string) *exec.Cmd, path string, args []string) (*exec.Cmd, error) {
+	cmd := build(path, args)
+	err := cmd.Start()
+	if errors.Is(err, syscall.ENOEXEC) {
+		cmd = build("/bin/sh", append([]string{"sh", path}, args[1:]...))
+		err = cmd.Start()
+	}
+	return cmd, err
+}
+
+// record runs the command normally, without changing what it sees, and
+// returns what happened.
+func record(s *Snapshot) {
+	start := time.Now()
+	path, err := resolve(s.Context)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		s.ExitCode, s.Stderr = startCode(err), err.Error()
+		return
+	}
+	errTail := &tail{}
+	build := func(p string, args []string) *exec.Cmd {
+		cmd := exec.Command(p)
+		cmd.Args = args
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		// Copying stderr would stop it being a terminal, so only do it when it is not one.
+		if !s.Context.TTY[2] {
+			cmd.Stderr = io.MultiWriter(os.Stderr, errTail)
+		}
+		return cmd
+	}
+	sig := make(chan os.Signal, 4)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sig)
+	cmd, err := startCmd(build, path, s.Context.argv())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		s.ExitCode, s.Stderr = startCode(err), err.Error()
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case x := <-sig:
+				if x != syscall.SIGINT { // Ctrl-C already reaches the child
+					_ = cmd.Process.Signal(x)
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	s.ExitCode = exitCode(cmd.Wait())
+	close(done)
+	s.DurationMS = time.Since(start).Milliseconds()
+	s.Stderr = errTail.String()
+}
+
+// Result is the outcome of one experiment.
+type Result struct {
+	Code     int
+	Output   string
+	TimedOut bool
+	Problem  string // whynot could not set this run up
+}
+
+func (r Result) passed() bool { return r.Code == 0 && !r.TimedOut && r.Problem == "" }
+
+// replay runs the command in a recreated context, with its output captured.
+func replay(parent context.Context, c Context, timeout time.Duration) Result {
+	path, err := resolve(c)
+	if err != nil {
+		return Result{Code: startCode(err), Output: err.Error()}
+	}
+	if st, err := os.Stat(c.Cwd); err != nil || !st.IsDir() {
+		return Result{Code: 1, Problem: "folder does not exist here: " + c.Cwd}
+	}
+	env := make([]string, 0, len(c.Env)+1)
+	for k, v := range c.Env {
+		env = append(env, k+"="+v)
+	}
+	env = append(env, "PWD="+c.Cwd)
+
+	out := &tail{}
+	var master, slave *os.File
+	anyTTY := c.TTY[0] || c.TTY[1] || c.TTY[2]
+	if anyTTY {
+		if master, slave, err = pty.Open(); err != nil {
+			return Result{Code: 1, Problem: "could not create a terminal: " + err.Error()}
+		}
+		defer master.Close()
+		_ = pty.Setsize(master, &pty.Winsize{Rows: 40, Cols: 120})
+	}
+	build := func(p string, args []string) *exec.Cmd {
+		cmd := exec.Command(p)
+		cmd.Args, cmd.Dir, cmd.Env = args, c.Cwd, env
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.WaitDelay = 500 * time.Millisecond
+		cmd.Stdout, cmd.Stderr = out, out
+		if c.TTY[1] {
+			cmd.Stdout = slave
+		}
+		if c.TTY[2] {
+			cmd.Stderr = slave
+		}
+		if c.TTY[0] {
+			cmd.Stdin = slave
+		}
+		for fd, on := range c.TTY {
+			if on {
+				cmd.SysProcAttr.Setctty, cmd.SysProcAttr.Ctty = true, fd
+				break
+			}
+		}
+		return cmd
+	}
+
+	restore, err := setLimits(c)
+	if err != nil {
+		if slave != nil {
+			slave.Close()
+		}
+		return Result{Code: 1, Problem: err.Error()}
+	}
+	cmd, err := startCmd(build, path, c.argv())
+	restore()
+	if slave != nil {
+		slave.Close()
+	}
+	if err != nil {
+		return Result{Code: startCode(err), Output: err.Error()}
+	}
+	drained := make(chan struct{})
+	go func() {
+		if master != nil {
+			_, _ = io.Copy(out, master)
+		}
+		close(drained)
+	}()
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	r := Result{}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err = <-waited:
+	case <-timer.C:
+		r.TimedOut = true
+	case <-parent.Done():
+		r.Problem = "stopped"
+	}
+	// The command has its own process group, so this also ends anything it left behind.
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if r.TimedOut || r.Problem != "" {
+		err = <-waited
+	}
+	select {
+	case <-drained:
+	case <-time.After(300 * time.Millisecond):
+	}
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		r.Code = exitCode(err)
+	}
+	r.Output = out.String()
+	return r
+}
+
+// setLimits changes whynot's own umask and open-file limit just long enough
+// for the child to inherit them.
+func setLimits(c Context) (func(), error) {
+	old := syscall.Umask(c.Umask)
+	undo := func() { syscall.Umask(old) }
+	if c.NoFile == 0 {
+		return undo, nil
+	}
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &was); err != nil {
+		return undo, nil
+	}
+	want := was
+	want.Cur = c.NoFile
+	if want.Cur > want.Max {
+		want.Cur = want.Max
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &want); err != nil {
+		undo()
+		return nil, fmt.Errorf("could not set the open-file limit to %d: %v", c.NoFile, err)
+	}
+	return func() {
+		undo()
+		_ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &was)
+	}, nil
+}
