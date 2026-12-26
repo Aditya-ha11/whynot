@@ -203,7 +203,7 @@ func codeBlock(s string) string {
 // summaryClue is like clue, but only names a program that really is missing.
 // The names it repeats from the output are limited to letters, digits and _.+-
 func summaryClue(code int, output string, c Context) string {
-	if s := optionClue(output); s != "" {
+	if s := errorClue(output); s != "" {
 		return s
 	}
 	if bashOnly.MatchString(output) {

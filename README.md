@@ -79,7 +79,8 @@ will tell you so. To look for other problems too, give it the answer:
 `whynot cron --input y -- ./cleanup.sh`.
 
 **Shell code:** use `-c`, as in `whynot cron -c 'source .env && ./run'`. It runs
-with whatever `$SHELL` is set to.
+with whatever `$SHELL` is set to. With `cron -c`, give the code as it is in your
+crontab: a `%` cuts it off there, unless you write `\%`.
 
 ## In GitHub Actions
 
@@ -145,6 +146,7 @@ Good to know:
 | You are in the project folder | cron starts in your home folder, CI at the top of the checkout | `No such file or directory` |
 | bash or zsh runs it | cron uses `sh`, which is dash on Debian and Ubuntu | `[[: not found`, `unexpected operator` |
 | Your local time zone | CI machines use UTC | dates off by a day |
+| `%` is a normal character | cron cuts the command off at the first `%` | nothing: the rest never runs |
 | There is a terminal | there is none | hangs, or a prompt that fails |
 | `.bashrc` exported a variable | cron, CI, ssh and su do not load it | `parameter not set` |
 
