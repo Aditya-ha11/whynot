@@ -5,6 +5,10 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Added
+- A clue when a program does not know an option, such as `date -d` on a Mac, and
+  for `sed -i`, which Macs and Linux write differently.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added

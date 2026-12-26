@@ -364,7 +364,11 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	if r.Status == "bad-passes" { // it only failed when it was recorded
 		output = recordedErr
 	}
-	if c := clue(output); c != "" && r.Status != "good-fails" {
+	c := optionClue(output)
+	if c == "" && r.Status != "good-fails" {
+		c = clue(output)
+	}
+	if c != "" {
 		p.f("\nA clue, not proven: %s\n", c)
 	}
 	p.untested(r.Untested)
