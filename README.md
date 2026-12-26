@@ -2,23 +2,32 @@
 
 **It works in your terminal. It fails in cron. whynot tells you why, and proves it.**
 
-```
-$ whynot cron -- ./backup.sh
-
-38 differences found. 1 causes the failure:
-
-  x PATH is missing /opt/homebrew/bin, so `pg_dump` is not found
-
-Proof: fixed it and nothing else, and the command passed (23 test runs)
-
-Fix:
-     - add this line at the top of your crontab:
-       PATH=/usr/bin:/bin:/opt/homebrew/bin
-```
+![whynot finds the one difference that breaks a script in cron](demo/demo.gif)
 
 Your terminal and cron differ in dozens of ways. Most do not matter. whynot
 runs your command with different mixes of those differences until it finds the
 smallest set that makes it pass.
+
+## Install
+
+**Mac** (Apple Silicon; use `whynot-darwin-amd64` on Intel):
+
+```
+curl -fLo whynot https://github.com/thecodeworm/whynot/releases/latest/download/whynot-darwin-arm64
+chmod +x whynot && sudo mv whynot /usr/local/bin/
+```
+
+**Linux** (use `whynot-linux-arm64` on ARM):
+
+```
+curl -fLo whynot https://github.com/thecodeworm/whynot/releases/latest/download/whynot-linux-amd64
+chmod +x whynot && sudo mv whynot /usr/local/bin/
+```
+
+**With Go:** `go install github.com/thecodeworm/whynot@latest`
+
+It is one file and needs nothing else. Checksums are on the
+[releases page](https://github.com/thecodeworm/whynot/releases).
 
 ## Use it
 

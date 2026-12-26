@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 mkdir -p dist .cache
 run() {
   docker run --rm -v "$PWD:/src" -v "$PWD/.cache:/cache" -w /src \
-    -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e CGO_ENABLED=0 golang:1.26 sh -c "$1"
+    -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e CGO_ENABLED=0 -e VERSION golang:1.26 sh -c "$1"
 }
 linux_tests() { run 'test -z "$(gofmt -l . | tee /dev/stderr)" && go vet . && go test -count=1 -v .'; }
 mac_tests() {
@@ -16,7 +16,7 @@ mac_tests() {
 }
 if [ "${1:-}" != test ]; then
   run 'set -e; for t in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
-    GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "-s -w" -o "dist/whynot-${t%/*}-${t#*/}" .; done'
+    GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "-s -w -X main.version=${VERSION:-dev}" -o "dist/whynot-${t%/*}-${t#*/}" .; done'
   ls dist
   exit
 fi
