@@ -99,3 +99,24 @@ func TestCompletionsParse(t *testing.T) {
 		}
 	}
 }
+
+func TestWrongOptionPointsToHelp(t *testing.T) {
+	b := newBox(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"cron", "--bogus", "--", "true"}, "whynot: unknown option --bogus. See: whynot help cron"},
+		{[]string{"cron", "--timeout", "abc", "--", "true"}, `whynot: invalid value "abc" for option --timeout: parse error. See: whynot help cron`},
+		{[]string{"record", "--bogus"}, "whynot: unknown option --bogus. See: whynot help record"},
+		{[]string{"cron", "--timeout"}, "whynot: option --timeout needs a value. See: whynot help cron"},
+		{[]string{"record", "-o"}, "whynot: option -o needs a value. See: whynot help record"},
+		{[]string{"cron", "--json=maybe", "--", "true"}, `whynot: invalid value "maybe" for option --json: parse error. See: whynot help cron`},
+		{[]string{"cron", "-x", "--", "true"}, "whynot: unknown option -x. See: whynot help cron"},
+	} {
+		out, code := b.whynot(side{}, c.args...)
+		if code != 2 || !strings.Contains(out, c.want) {
+			t.Errorf("%v: exit %d, want %q\n%s", c.args, code, c.want, out)
+		}
+	}
+}

@@ -242,7 +242,7 @@ func cmdRecord(args []string) int {
 	out := fs.String("o", "", "")
 	script := fs.String("c", "", "")
 	if err := fs.Parse(args); err != nil {
-		return fail("%v", err)
+		return flagFail(fs, err)
 	}
 	if (*script == "") == (fs.NArg() == 0) {
 		return fail("give one command, like: whynot record -- ./backup.sh")
@@ -322,7 +322,7 @@ func cmdExplain(args []string) int {
 	var x explainFlags
 	x.add(fs)
 	if err := fs.Parse(args); err != nil {
-		return fail("%v", err)
+		return flagFail(fs, err)
 	}
 	var good, bad Snapshot
 	var err error
@@ -431,7 +431,7 @@ func cmdList(args []string) int {
 	fs := newFlags("list")
 	asJSON := fs.Bool("json", false, "")
 	if err := fs.Parse(args); err != nil {
-		return fail("%v", err)
+		return flagFail(fs, err)
 	}
 	if fs.NArg() > 0 {
 		return fail("list takes no arguments, but got %q", fs.Arg(0))
@@ -470,4 +470,35 @@ func cmdClean() int {
 	}
 	fmt.Printf("Deleted %d recordings.\n", n)
 	return 0
+}
+
+// optionName writes an option the way the help does: one dash for a
+// one-letter name such as -o, two for a longer one such as --timeout.
+func optionName(name string) string {
+	if len(name) == 1 {
+		return "-" + name
+	}
+	return "--" + name
+}
+
+func flagFail(fs *flag.FlagSet, err error) int {
+	msg := err.Error()
+	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
+		msg = "unknown option " + optionName(name)
+	} else if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
+		msg = "option " + optionName(name) + " needs a value"
+	} else if rest, ok := strings.CutPrefix(msg, "invalid boolean value "); ok {
+		// Go says: invalid boolean value "maybe" for -json: parse error
+		if value, tail, ok := strings.Cut(rest, " for -"); ok {
+			name, tail, _ := strings.Cut(tail, ":")
+			msg = "invalid value " + value + " for option " + optionName(name) + ":" + tail
+		}
+	} else if rest, ok := strings.CutPrefix(msg, "invalid value "); ok {
+		// Go says: invalid value "abc" for flag -timeout: parse error
+		if value, tail, ok := strings.Cut(rest, " for flag -"); ok {
+			name, tail, _ := strings.Cut(tail, ":")
+			msg = "invalid value " + value + " for option " + optionName(name) + ":" + tail
+		}
+	}
+	return fail("%s. See: whynot help %s", msg, fs.Name())
 }
