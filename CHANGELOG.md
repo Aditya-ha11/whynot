@@ -11,6 +11,14 @@ a minor version may change how commands behave.
 
 ### Fixed
 - When sudo asks for a password, whynot no longer suggests giving it `--input`.
+- A clue when a program does not know an option, such as `date -d` on a Mac, and
+  for `sed -i`, which Macs and Linux write differently.
+- When a script fails everywhere, whynot looks in it for characters that look
+  normal but are not: Windows line endings, non-breaking spaces, invisible
+  characters, curly quotes and long dashes. It also suggests shellcheck.
+- A clue for errors that Windows line endings cause.
+- `whynot cron -c` now shows when cron would cut a command off at a `%`, and exits
+  with 1. Before, it could say that the command works.
 
 ## 0.3.0 - 2026-12-25
 

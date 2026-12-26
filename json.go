@@ -26,6 +26,7 @@ type jsonDifferences struct {
 	Differences []jsonDifference `json:"differences"`
 	Untested    []string         `json:"untested"`
 	Hidden      []string         `json:"hidden"`
+	Cut         *cronCut         `json:"cut_at_percent,omitempty"`
 }
 
 type jsonAnswer struct {
@@ -39,6 +40,7 @@ type jsonAnswer struct {
 	Error       string      `json:"error"`
 	Untested    []string    `json:"untested"`
 	Hidden      []string    `json:"hidden"`
+	Cut         *cronCut    `json:"cut_at_percent,omitempty"`
 }
 
 type jsonRecording struct {
@@ -77,7 +79,7 @@ func (f Factor) json() jsonDifference {
 }
 
 func differences(fs []Factor, untested, hidden []string) jsonDifferences {
-	d := jsonDifferences{[]jsonDifference{}, list(untested), list(hidden)}
+	d := jsonDifferences{Differences: []jsonDifference{}, Untested: list(untested), Hidden: list(hidden)}
 	for _, f := range fs {
 		d.Differences = append(d.Differences, f.json())
 	}
@@ -88,7 +90,7 @@ func (r Report) answer() jsonAnswer {
 	a := jsonAnswer{
 		Status: r.Status, Differences: r.Total, Runs: r.Runs, Causes: []jsonCause{}, Notes: list(r.Notes),
 		ExitCode: r.Failure.Code, TimedOut: r.Failure.TimedOut, Error: r.Failure.Output,
-		Untested: list(r.Untested), Hidden: list(r.Unchecked),
+		Untested: list(r.Untested), Hidden: list(r.Unchecked), Cut: r.Cut,
 	}
 	if len(r.Causes) == 0 {
 		return a
