@@ -5,6 +5,13 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Added
+- Clues for sudo and root: a password nobody can type, an account that may not
+  use sudo, and programs that sudo cannot find.
+
+### Fixed
+- When sudo asks for a password, whynot no longer suggests giving it `--input`.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added
