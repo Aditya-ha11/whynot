@@ -24,7 +24,8 @@ type tail struct {
 	buf []byte
 }
 
-const tailSize = 4096
+// Some programs print pages of help after an error.
+const tailSize = 16 * 1024
 
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
