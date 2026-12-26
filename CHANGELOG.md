@@ -3,7 +3,7 @@
 This project follows [Semantic Versioning](https://semver.org). Before 1.0,
 a minor version may change how commands behave.
 
-## Unreleased
+## 0.2.0 - 2026-12-25
 
 ### Added
 - `whynot ci` and `whynot ssh` check a command against a clean CI machine, or
