@@ -10,6 +10,14 @@ smallest set that makes it pass.
 
 ## Install
 
+**Homebrew**, on Mac or Linux. This sets up tab completion too:
+
+```
+brew install thecodeworm/tap/whynot
+```
+
+Or download it:
+
 **Mac** (Apple Silicon; use `whynot-darwin-amd64` on Intel):
 
 ```

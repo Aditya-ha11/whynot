@@ -43,7 +43,12 @@ _whynot() {
   compadd -- $words_
   _files
 }
-compdef _whynot whynot`,
+# Homebrew loads this file on the first Tab; "source" runs it at startup.
+if [[ $funcstack[1] = _whynot ]]; then
+  _whynot "$@"
+else
+  compdef _whynot whynot
+fi`,
 	"fish": `complete -c whynot -n __fish_use_subcommand -f -a "` + commandWords + `"
 complete -c whynot -n "__fish_seen_subcommand_from cron ci ssh explain" -l yes -d "Do not ask first"
 complete -c whynot -n "__fish_seen_subcommand_from cron ci ssh explain" -l list -d "Only list differences"

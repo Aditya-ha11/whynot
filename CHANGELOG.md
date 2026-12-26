@@ -3,6 +3,14 @@
 This project follows [Semantic Versioning](https://semver.org). Before 1.0,
 a minor version may change how commands behave.
 
+## Unreleased
+
+### Added
+- Install with Homebrew.
+
+### Fixed
+- zsh completion did nothing on the first Tab when installed as a file.
+
 ## 0.2.0 - 2026-12-25
 
 ### Added
