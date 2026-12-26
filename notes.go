@@ -112,6 +112,16 @@ func notes(causes []Factor, failure Result, fixed Context, local bool) []string 
 	return out
 }
 
+// errorClue explains errors that mean the same wherever they happen.
+func errorClue(output string) string {
+	for _, f := range []func(string) string{windowsClue, sudoClue, optionClue} {
+		if s := f(output); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 // clue reads an error message for a likely cause when nothing could be proven.
 func clue(output string) string {
 	if bashOnly.MatchString(output) {

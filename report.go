@@ -317,6 +317,10 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 		return
 	case "needs-input":
 		p.f("%s\n\n  %s\n\n", p.bold("The command stops to ask a question:"), clean(lastPrompt(r.Failure.Output), 200))
+		if sudoPrompt.MatchString(lastPrompt(r.Failure.Output)) {
+			p.f("Nobody can type a password in cron or CI. %s\n", sudoFix)
+			return
+		}
 		p.f("Nobody can answer that in cron or CI. If the command has an option like --yes, -y or\n--non-interactive, use it there.\n\n")
 		p.f("To check for other problems too, give whynot the answer:  --input y\n")
 		return
@@ -364,8 +368,24 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	if r.Status == "bad-passes" { // it only failed when it was recorded
 		output = recordedErr
 	}
-	if c := clue(output); c != "" && r.Status != "good-fails" {
+	c := errorClue(output)
+	if c == "" {
+		c = missingClue(r.Failure.Output, r.Cwd)
+	}
+	if c == "" && r.Status != "good-fails" {
+		c = clue(output)
+	}
+	if c != "" {
 		p.f("\nA clue, not proven: %s\n", c)
+	}
+	for i, s := range r.Odd {
+		if i == 0 {
+			p.f("\nNot proven, but look at this:\n")
+		}
+		p.f("  %s\n", clean(s, 300))
+	}
+	if r.Script != "" {
+		p.f("\nTo find common mistakes in the script:  shellcheck %s\n", clean(shellQuote(r.Script), 300))
 	}
 	p.untested(r.Untested)
 	p.unchecked(r.Unchecked)
