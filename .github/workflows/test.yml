@@ -1,0 +1,44 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 -v ./...
+      - run: go build -o whynot .
+
+      # A real CI failure: one step has the setup it needs, the next does not.
+      - name: Prepare a command that needs a tool and a variable
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          printf '#!/bin/sh\necho deployed\n' > "$RUNNER_TEMP/tools/faketool"
+          printf '#!/bin/sh\nset -eu\necho "$APP_REGION"\nfaketool\n' > job.sh
+          chmod +x job.sh "$RUNNER_TEMP/tools/faketool"
+      - name: Passing run
+        env:
+          APP_REGION: eu
+        run: PATH="$PATH:$RUNNER_TEMP/tools" ./whynot record -- ./job.sh
+      - name: Failing run
+        run: if ./whynot record -- ./job.sh; then exit 1; fi
+      - name: whynot must find both causes
+        run: |
+          ./whynot explain --yes | tee out.txt
+          grep -F '2 together cause the failure' out.txt
+          grep -F "PATH is missing $RUNNER_TEMP/tools" out.txt
+          grep -F 'APP_REGION is not set where it fails' out.txt
+          grep -F 'GITHUB_PATH' out.txt
