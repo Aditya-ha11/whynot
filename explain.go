@@ -318,7 +318,6 @@ func explain(e *experiment, good, bad Snapshot, host string, now map[string]stri
 	r := e.run(g)
 	if !r.passed() {
 		rep.Failure, rep.Cwd = r, g.Cwd
-		rep.Failure = r
 		if !r.TimedOut {
 			rep.Script, rep.Odd = checkScript(g)
 		}
