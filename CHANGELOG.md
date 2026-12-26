@@ -5,6 +5,10 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Added
+- A clue when an error names a path whose folder does not exist, or a link that
+  leads nowhere.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added
