@@ -8,6 +8,8 @@ import (
 
 var (
 	badOption = regexp.MustCompile(`(?m)([\w.+-]+): (?:error: )?(?:-[\w-]+: )?(?:illegal|invalid|unrecognized|unknown|bad) option\b`)
+	// Programs written in Rust, which includes ls, date and others on new Ubuntu.
+	badArgument = regexp.MustCompile(`error: unexpected argument '-[^'\n]*' found(?:.*\n)+?Usage: (?:\S*/)?([\w.+-]+)`)
 	// What sed -i does with the other system's way of writing it.
 	macSedOnLinux = regexp.MustCompile(`sed: (?:can't read )?(?:s|y)([/|#,@!]).*: No such file or directory`)
 	linuxSedOnMac = regexp.MustCompile(`sed: 1: "[^"]*": (?:invalid command code|extra characters at the end of|command \w expects|undefined label|unterminated)`)
@@ -23,6 +25,9 @@ func optionClue(output string) string {
 		return "`sed -i` is written differently: `sed -i '' 's/a/b/'` on a Mac, and `sed -i 's/a/b/'` on Linux. `sed -i.bak 's/a/b/'` works on both."
 	}
 	m := badOption.FindStringSubmatch(output)
+	if m == nil {
+		m = badArgument.FindStringSubmatch(output)
+	}
 	if m == nil {
 		return ""
 	}
