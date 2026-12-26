@@ -11,6 +11,10 @@ a minor version may change how commands behave.
   characters, curly quotes and long dashes. It also suggests shellcheck.
 - A clue for errors that Windows line endings cause.
 
+### Fixed
+- `whynot cron -c` now shows when cron would cut a command off at a `%`, and exits
+  with 1. Before, it could say that the command works.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added

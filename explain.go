@@ -39,6 +39,7 @@ type Report struct {
 	Notes     []string // extra help that goes with the answer
 	Script    string   // the shell script, when it fails everywhere
 	Odd       []string // characters in it that a shell does not expect
+	Cut       *cronCut // set when cron would not run the whole command
 }
 
 // hiddenValue stands in for a secret that was not saved and is not set here.
