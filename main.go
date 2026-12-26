@@ -246,7 +246,7 @@ func investigate(good, bad Snapshot, x explainFlags) int {
 		if !term.IsTerminal(0) {
 			return fail("explain runs your command many times. Add --yes if that is safe, or --list to only compare")
 		}
-		fmt.Printf("This runs the command below many times (often 10 to 40). Only continue if that is safe.\n\n  %s\n\nRun it? [y/N] ", clean(good.Context.command(), 300))
+		fmt.Printf("This will run your command many times (often 10 to 40):\n\n  %s\n\nIs that safe? [y/N] ", clean(good.Context.command(), 300))
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			fmt.Println("Nothing was run.")

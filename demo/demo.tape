@@ -3,7 +3,7 @@ Output "/src/demo/demo.gif"
 Set Shell bash
 Set FontSize 20
 Set Width 1100
-Set Height 620
+Set Height 720
 Set Padding 24
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms
