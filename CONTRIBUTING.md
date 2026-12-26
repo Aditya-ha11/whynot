@@ -42,6 +42,7 @@ says so, or labels it a clue.
 | `explain.go` | comparing setups and finding the smallest cause |
 | `places.go` | what cron, CI and ssh look like |
 | `notes.go`, `report.go`, `json.go` | explaining the answer |
+| `hidden.go` | characters in a script that look normal but are not |
 | `summary.go` | the report the GitHub Action writes |
 | `action.yml`, `action/` | the GitHub Action. Test it with `action/test.sh /path/to/whynot` |
 

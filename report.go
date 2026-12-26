@@ -364,8 +364,21 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	if r.Status == "bad-passes" { // it only failed when it was recorded
 		output = recordedErr
 	}
-	if c := clue(output); c != "" && r.Status != "good-fails" {
+	c := windowsClue(output)
+	if c == "" && r.Status != "good-fails" {
+		c = clue(output)
+	}
+	if c != "" {
 		p.f("\nA clue, not proven: %s\n", c)
+	}
+	for i, s := range r.Odd {
+		if i == 0 {
+			p.f("\nNot proven, but look at this:\n")
+		}
+		p.f("  %s\n", clean(s, 300))
+	}
+	if r.Script != "" {
+		p.f("\nTo find common mistakes in the script:  shellcheck %s\n", clean(shellQuote(r.Script), 300))
 	}
 	p.untested(r.Untested)
 	p.unchecked(r.Unchecked)

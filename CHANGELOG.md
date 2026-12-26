@@ -5,6 +5,12 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Added
+- When a script fails everywhere, whynot looks in it for characters that look
+  normal but are not: Windows line endings, non-breaking spaces, invisible
+  characters, curly quotes and long dashes. It also suggests shellcheck.
+- A clue for errors that Windows line endings cause.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added
