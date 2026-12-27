@@ -50,6 +50,19 @@ func TestHelpForEveryCommand(t *testing.T) {
 	}
 }
 
+func TestHelpForAnUnknownCommand(t *testing.T) {
+	b := newBox(t)
+	if out, code := b.whynot(side{}, "help", "bogus"); code != 2 || !strings.Contains(out, `unknown command "bogus"`) {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if _, code := b.whynot(side{}, "help", "cron", "ssh"); code != 2 {
+		t.Errorf("two names: exit %d", code)
+	}
+	if out, code := b.whynot(side{}, "help", "cron"); code != 0 || !strings.Contains(out, "whynot cron [options]") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
 func TestJSON(t *testing.T) {
 	t.Parallel()
 	b := newBox(t)
@@ -96,6 +109,66 @@ func TestCompletionsParse(t *testing.T) {
 		cmd.Stdin = strings.NewReader(completions[sh])
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", sh, err, out)
+		}
+	}
+}
+
+func TestFishOffersEveryOption(t *testing.T) {
+	for _, w := range []string{
+		`from cron ci ssh record" -s c -x -d "`, `from record env" -s o -r -d "`, `from summary" -l setup -r -d "`,
+		`from summary" -l exit -x -d "`, `from help" -f -a "` + commandWords + `"`,
+	} {
+		if !strings.Contains(completions["fish"], w) {
+			t.Errorf("missing %s", w)
+		}
+	}
+	fish, err := exec.LookPath("fish")
+	if err != nil {
+		t.Skip("fish is not installed")
+	}
+	for line, want := range map[string]string{"whynot record -": "-c", "whynot env -": "-o", "whynot summary --": "--setup", "whynot help ": "explain"} {
+		cmd := exec.Command(fish, "--no-config", "-c", completions["fish"]+"\ncomplete -C '"+line+"'")
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains("\n"+string(out), "\n"+want) {
+			t.Errorf("%q: %v\n%s", line, err, out)
+		}
+	}
+}
+
+// After -- comes the command, and its options are its own.
+func TestBashCompletionStopsAtTheCommand(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	for words, want := range map[string]string{
+		"whynot cron --": "--yes", "whynot cron --yes --l": "--list", "whynot cron -- ./job.sh --": "", "whynot record -- -": "",
+	} {
+		code := completions["bash"] + "\nCOMP_WORDS=(" + words + "); COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); _whynot; echo \"${COMPREPLY[*]}\""
+		out, err := exec.Command(bash, "--norc", "-c", code).CombinedOutput()
+		if got := strings.TrimSpace(string(out)); err != nil || !strings.HasPrefix(got, want) || (want == "" && got != "") {
+			t.Errorf("%q: %v, got %q", words, err, got)
+		}
+	}
+}
+
+func TestZshCompletionStopsAtTheCommand(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("no zsh here")
+	}
+	for words, want := range map[string]string{
+		"whynot cron --":              "--yes",
+		"whynot explain --":           "--yes",
+		"whynot cron -- ./job --":     "files\n",
+		"whynot record -- git add --": "files\n",
+	} {
+		// These two only exist while zsh completes, so stand-ins print what they get.
+		code := "compdef() { :; }; compadd() { echo $*; }; _files() { echo files; }\n" + completions["zsh"] +
+			"\nwords=(" + words + "); CURRENT=$#words; _whynot"
+		out, err := exec.Command(zsh, "-f", "-c", code).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), want) || want == "files\n" && string(out) != want {
+			t.Errorf("%q offers %q, want %q (%v)", words, out, want, err)
 		}
 	}
 }
