@@ -7,7 +7,8 @@ a minor version may change how commands behave.
 
 ### Fixed
 - `whynot` recognizes Node `spawn` errors with `ENOENT` without assuming that
-  the program is missing; the working folder may be the cause too.
+  the program is missing; the working folder may be the cause too. Thanks to
+  @Lazorisnotgood, in #79.
 
 ## 0.5.1 - 2026-12-26
 
