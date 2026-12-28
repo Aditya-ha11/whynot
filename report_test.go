@@ -39,10 +39,13 @@ func startShellFuzzProcess(path string) (*shellFuzzProcess, error) {
 func (s *shellFuzzProcess) roundTrip(script string, values []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := io.WriteString(s.stdin, "(\n"); err != nil {
+		return err
+	}
 	if _, err := io.WriteString(s.stdin, script); err != nil {
 		return err
 	}
-	if _, err := io.WriteString(s.stdin, "printf '__whynot_fuzz_end__\\000';\n"); err != nil {
+	if _, err := io.WriteString(s.stdin, "\n)\nprintf '__whynot_fuzz_end__\\000';\n"); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
