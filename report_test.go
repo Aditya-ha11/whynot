@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type shellFuzzProcess struct {
@@ -44,6 +45,24 @@ func (s *shellFuzzProcess) roundTrip(script string, values []string) error {
 	if _, err := io.WriteString(s.stdin, "printf '__whynot_fuzz_end__\\000';\n"); err != nil {
 		return err
 	}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.readResponse(values)
+	}()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		if err := s.cmd.Process.Kill(); err != nil {
+			return fmt.Errorf("shell response timed out (kill shell: %v)", err)
+		}
+		return fmt.Errorf("shell response timed out")
+	}
+}
+
+func (s *shellFuzzProcess) readResponse(values []string) error {
 	var mismatch string
 	for i := 0; i <= len(values); i++ {
 		got, err := s.out.ReadBytes(0)
@@ -55,6 +74,8 @@ func (s *shellFuzzProcess) roundTrip(script string, values []string) error {
 			if string(got) != "__whynot_fuzz_end__" {
 				return fmt.Errorf("missing end marker: got %q", got)
 			}
+		} else if string(got) == "__whynot_fuzz_end__" {
+			return fmt.Errorf("shell ended the batch after %d of %d values", i, len(values))
 		} else if string(got) != values[i] && mismatch == "" {
 			mismatch = fmt.Sprintf("value %d: got %q, want %q", i, got, values[i])
 		}
@@ -66,10 +87,12 @@ func (s *shellFuzzProcess) roundTrip(script string, values []string) error {
 }
 
 func (s *shellFuzzProcess) close() error {
-	if err := s.stdin.Close(); err != nil {
-		return err
+	closeErr := s.stdin.Close()
+	waitErr := s.cmd.Wait()
+	if closeErr != nil {
+		return closeErr
 	}
-	return s.cmd.Wait()
+	return waitErr
 }
 
 // FuzzShellValue batches NUL-separated values through each available shell.
@@ -96,9 +119,15 @@ func FuzzShellValue(f *testing.F) {
 		}
 	}()
 	f.Fuzz(func(t *testing.T, batch []byte) {
+		if len(batch) > 64*longestCopy {
+			batch = batch[:64*longestCopy]
+		}
 		values := strings.Split(string(batch), "\x00")
 		valid := values[:0]
 		for _, v := range values {
+			if len(valid) == 64 {
+				break
+			}
 			if len(v) > longestCopy {
 				continue
 			}
@@ -128,7 +157,7 @@ func FuzzShellValue(f *testing.F) {
 				continue
 			}
 			if err := process.roundTrip(script.String(), want); err != nil {
-				t.Errorf("%s: batch round-trip failed: %v", sh, err)
+				t.Fatalf("%s: batch round-trip failed: %v", sh, err)
 			}
 		}
 	})
