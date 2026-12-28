@@ -21,6 +21,8 @@ a minor version may change how commands behave.
   (by @sam2900).
 
 ### Fixed
+- Shell values with octal escapes now round-trip when the escaped byte is
+  followed by a digit (by @Aditya-ha11).
 - `whynot` names the missing program when `timeout` or `nohup` reports that it
   could not run the command (by @shumaimai).
 - `whynot` names the missing program when `make` or `xargs` reports that it
