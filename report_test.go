@@ -6,9 +6,87 @@ import (
 	"testing"
 )
 
+// FuzzShellValue batches NUL-separated values through each available shell.
+// It starts with TestShellValue's cases and skips intentional placeholders.
+func FuzzShellValue(f *testing.F) {
+	f.Add([]byte(strings.Join([]string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!", "-\xe30", "+\x01", strings.Repeat("x", 3000)}, "\x00")))
+	shellPaths := make(map[string]string)
+	for _, sh := range []string{"sh", "bash", "zsh"} {
+		if path, err := exec.LookPath(sh); err == nil {
+			shellPaths[sh] = path
+		}
+	}
+	f.Fuzz(func(t *testing.T, batch []byte) {
+		values := strings.Split(string(batch), "\x00")
+		valid := values[:0]
+		for _, v := range values {
+			if len(v) > longestCopy {
+				continue
+			}
+			valid = append(valid, v)
+		}
+		for _, sh := range []string{"sh", "bash", "zsh"} {
+			path, ok := shellPaths[sh]
+			if !ok {
+				continue
+			}
+			var script, want strings.Builder
+			for _, v := range valid {
+				text, note := shellValue(v)
+				if text == missing || note == tooLong || (note == needsBash && sh == "sh") {
+					continue
+				}
+				if !printable(text) {
+					t.Errorf("%q: %q can change a terminal", v, text)
+				}
+				script.WriteString("export V=")
+				script.WriteString(text)
+				script.WriteString("; printf '%s\\000' \"$V\";\n")
+				want.WriteString(v)
+				want.WriteByte(0)
+			}
+			if script.Len() == 0 {
+				continue
+			}
+			out, err := exec.Command(path, "-c", script.String()).Output()
+			if err != nil || string(out) != want.String() {
+				t.Errorf("%s: batch output %q, want %q; error %v", sh, out, want.String(), err)
+			}
+		}
+	})
+}
+
+// FuzzCrontabValue starts with the values that normal tests cover. cron does
+// not need to be running: a quoted line is read by removing matching outer
+// quotes, while an unquoted line keeps all of its characters.
+func FuzzCrontabValue(f *testing.F) {
+	for _, v := range []string{"a b", "50%", "it's \"ok\"", "a # b", `a\`, "", "  x", `"a" b`, "'a'", "x ", "a\nb", "\tx", `"it's"`} {
+		f.Add(v)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		if strings.IndexByte(v, 0) >= 0 {
+			return
+		}
+		line, ok := crontabValue(v)
+		if !ok {
+			return
+		}
+		if strings.ContainsAny(line, "\r\n") {
+			t.Errorf("%q: line %q has a line break", v, line)
+		}
+		read := line
+		if len(read) >= 2 && ((read[0] == '"' && read[len(read)-1] == '"') || (read[0] == '\'' && read[len(read)-1] == '\'')) {
+			read = read[1 : len(read)-1]
+		}
+		if read != v {
+			t.Errorf("%q: line %q reads back %q", v, line, read)
+		}
+	})
+}
+
 // What a person copies has to hold the same value.
 func TestShellValue(t *testing.T) {
-	for _, v := range []string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!"} {
+	for _, v := range []string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!", "-\xe30", "+\x01"} {
 		text, note := shellValue(v)
 		if !printable(text) {
 			t.Errorf("%q: %q can change a terminal", v, text)
