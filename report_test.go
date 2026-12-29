@@ -2,9 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -13,15 +13,34 @@ import (
 )
 
 type shellFuzzProcess struct {
-	cmd   *exec.Cmd
-	stdin io.WriteCloser
-	out   *bufio.Reader
-	mu    sync.Mutex
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	out    *bufio.Reader
+	stderr *synchronizedBuffer
+	mu     sync.Mutex
+}
+
+type synchronizedBuffer struct {
+	mu sync.Mutex
+	bytes.Buffer
+}
+
+func (b *synchronizedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.Write(p)
+}
+
+func (b *synchronizedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.String()
 }
 
 func startShellFuzzProcess(path string) (*shellFuzzProcess, error) {
 	cmd := exec.Command(path, "-s")
-	cmd.Stderr = os.Stderr
+	stderr := new(synchronizedBuffer)
+	cmd.Stderr = stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -33,40 +52,55 @@ func startShellFuzzProcess(path string) (*shellFuzzProcess, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &shellFuzzProcess{cmd: cmd, stdin: stdin, out: bufio.NewReader(stdout)}, nil
+	return &shellFuzzProcess{cmd: cmd, stdin: stdin, out: bufio.NewReader(stdout), stderr: stderr}, nil
 }
 
 func (s *shellFuzzProcess) roundTrip(script string, values []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := io.WriteString(s.stdin, "(\n"); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(s.stdin, script); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(s.stdin, "\n)\nprintf '__whynot_fuzz_end__\\000';\n"); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
+	writeDone := make(chan error, 1)
+	readDone := make(chan error, 1)
 	go func() {
-		done <- s.readResponse(values)
+		_, err := io.WriteString(s.stdin, "(\n"+script+"\n)\nprintf '__whynot_fuzz_end__\\000';\n")
+		writeDone <- err
+	}()
+	go func() {
+		readDone <- s.readResponse(values)
 	}()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
-	select {
-	case err := <-done:
-		return err
-	case <-timer.C:
-		if err := s.cmd.Process.Kill(); err != nil {
-			return fmt.Errorf("shell response timed out (kill shell: %v)", err)
+	var writeErr, readErr error
+	for writeDone != nil || readDone != nil {
+		select {
+		case writeErr = <-writeDone:
+			writeDone = nil
+			if writeErr != nil {
+				_ = s.cmd.Process.Kill()
+			}
+		case readErr = <-readDone:
+			readDone = nil
+			if readErr != nil {
+				_ = s.cmd.Process.Kill()
+			}
+		case <-timer.C:
+			if err := s.cmd.Process.Kill(); err != nil {
+				return fmt.Errorf("shell response timed out (kill shell: %v)", err)
+			}
+			return fmt.Errorf("shell response timed out")
 		}
-		return fmt.Errorf("shell response timed out")
 	}
+	if readErr != nil {
+		if output := strings.TrimSpace(s.stderr.String()); output != "" {
+			return fmt.Errorf("%w (shell stderr: %s)", readErr, output)
+		}
+		return readErr
+	}
+	return writeErr
 }
 
 func (s *shellFuzzProcess) readResponse(values []string) error {
 	var mismatch string
+	// Check the marker only after the expected values; it is valid data too.
 	for i := 0; i <= len(values); i++ {
 		got, err := s.out.ReadBytes(0)
 		if err != nil {
@@ -77,8 +111,6 @@ func (s *shellFuzzProcess) readResponse(values []string) error {
 			if string(got) != "__whynot_fuzz_end__" {
 				return fmt.Errorf("missing end marker: got %q", got)
 			}
-		} else if string(got) == "__whynot_fuzz_end__" {
-			return fmt.Errorf("shell ended the batch after %d of %d values", i, len(values))
 		} else if string(got) != values[i] && mismatch == "" {
 			mismatch = fmt.Sprintf("value %d: got %q, want %q", i, got, values[i])
 		}
@@ -98,10 +130,42 @@ func (s *shellFuzzProcess) close() error {
 	return waitErr
 }
 
+func TestShellFuzzRoundTripLargeBatch(t *testing.T) {
+	path, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh is unavailable")
+	}
+	process, err := startShellFuzzProcess(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := process.close(); err != nil {
+			t.Errorf("close sh fuzz shell: %v", err)
+		}
+	})
+	values := []string{"__whynot_fuzz_end__"}
+	var script strings.Builder
+	script.WriteString("printf '%s\\000' ")
+	script.WriteString(shellQuote(values[0]))
+	script.WriteString(";\n")
+	for range 64 {
+		value := strings.Repeat("x", longestCopy)
+		values = append(values, value)
+		script.WriteString("printf '%s\\000' ")
+		script.WriteString(shellQuote(value))
+		script.WriteString(";\n")
+	}
+	if err := process.roundTrip(script.String(), values); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // FuzzShellValue batches NUL-separated values through each available shell.
 // It starts with TestShellValue's cases and skips intentional placeholders.
 func FuzzShellValue(f *testing.F) {
-	f.Add([]byte(strings.Join([]string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!", "-\xe30", "+\x01", strings.Repeat("x", 3000)}, "\x00")))
+	f.Add([]byte(strings.Join([]string{"plain", "", "a b", "it's", "one\ntwo", "tab\tand \\n 50%\n'x'", "\n", "ends\n\n", "caf\xe9", "\x1b[31mred", "a\u202eb\u00a0", "日本\n語", "$(x) `y` $z\n!", "-\xe30", "+\x01", "__whynot_fuzz_end__", strings.Repeat("x", 3000)}, "\x00")))
+	const maxBatchValues = 8
 	shells := make(map[string]*shellFuzzProcess)
 	for _, sh := range []string{"sh", "bash", "zsh"} {
 		path, err := exec.LookPath(sh)
@@ -121,14 +185,15 @@ func FuzzShellValue(f *testing.F) {
 			}
 		}
 	}()
+	lastBatch := make(map[string][]byte)
 	f.Fuzz(func(t *testing.T, batch []byte) {
-		if len(batch) > 64*longestCopy {
-			batch = batch[:64*longestCopy]
+		if len(batch) > maxBatchValues*longestCopy {
+			batch = batch[:maxBatchValues*longestCopy]
 		}
 		values := strings.Split(string(batch), "\x00")
 		valid := values[:0]
 		for _, v := range values {
-			if len(valid) == 64 {
+			if len(valid) == maxBatchValues {
 				break
 			}
 			if len(v) > longestCopy {
@@ -145,7 +210,7 @@ func FuzzShellValue(f *testing.F) {
 			var want []string
 			for _, v := range valid {
 				text, note := shellValue(v)
-				if text == missing || note == tooLong || (note == needsBash && sh == "sh") {
+				if text == missing || note == tooLong || len(text) > longestCopy || (note == needsBash && sh == "sh") {
 					continue
 				}
 				if !printable(text) {
@@ -160,8 +225,9 @@ func FuzzShellValue(f *testing.F) {
 				continue
 			}
 			if err := process.roundTrip(script.String(), want); err != nil {
-				t.Fatalf("%s: batch round-trip failed: %v", sh, err)
+				t.Fatalf("%s: batch round-trip failed for input %q (previous input %q): %v", sh, batch, lastBatch[sh], err)
 			}
+			lastBatch[sh] = append(lastBatch[sh][:0], batch...)
 		}
 	})
 }
