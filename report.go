@@ -59,7 +59,8 @@ var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var plainWord = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
 func shellQuote(s string) string {
-	if plainWord.MatchString(s) {
+	// Zsh expands an initial = as a path, even in an assignment value.
+	if plainWord.MatchString(s) && !strings.HasPrefix(s, "=") {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -599,11 +600,16 @@ func (p printer) report(r Report, recordedExit int, recordedErr string) {
 	if f := newFailing(r.Failed, r.Failure.Code); r.Status == "bad-passes" { // it only failed when it was recorded
 		f.code = recordedExit
 		if c = textClue(recordedErr, f); c == "" {
-			c = clue(recordedErr, f)
+			if c = clue(recordedErr, f); c == "" {
+				c = localeWarningClue(recordedErr)
+			}
 		}
 	} else if c = textClue(r.Failure.Output, f); c == "" {
 		if c = fileClue(r.Failure.Output, f); c == "" && r.Status != "good-fails" {
 			c = clue(r.Failure.Output, f)
+		}
+		if c == "" {
+			c = localeWarningClue(r.Failure.Output)
 		}
 	}
 	if c != "" {

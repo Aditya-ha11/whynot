@@ -5,9 +5,22 @@ a minor version may change how commands behave.
 
 ## Unreleased
 
+### Added
+- Clues for Python `UnicodeEncodeError: 'ascii' codec` errors and shell
+  `setlocale` warnings, leading with `LC_ALL` updates or unsetting `LC_ALL`
+  and keeping warnings from hiding more specific clues such as a missing
+  program. Thanks to Rishi Yadav (@Rishi9105), in #142.
+
+### Fixed
+- Shell values with octal escapes now round-trip when the escaped byte is
+  followed by a digit (by @Aditya-ha11).
+- Shell values beginning with `=` are quoted safely for Zsh.
+
 ## 0.7.0 - 2026-12-28
 
 ### Added
+- A screenshot of the GitHub Action report is now in the README
+  (by @Rishi9105).
 - `whynot` now records, compares, and tests stack (`-s`), address-space (`-v`),
   file-size (`-f`), process (`-u`), and core-file (`-c`) resource limits
   (by @vimalsamdramathanvs).
@@ -21,8 +34,6 @@ a minor version may change how commands behave.
   (by @sam2900).
 
 ### Fixed
-- Shell values with octal escapes now round-trip when the escaped byte is
-  followed by a digit (by @Aditya-ha11).
 - `whynot` names the missing program when `timeout` or `nohup` reports that it
   could not run the command (by @shumaimai).
 - `whynot` names the missing program when `make` or `xargs` reports that it
